@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sports Dialogue Simulation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a202c;
+        }
+
+        .chat-message {
+            max-width: 85%;
+            padding: 12px 16px;
+            border-radius: 18px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .customer-message {
+            background-color: #ef4444; /* red-500 */
+            color: white;
+            align-self: flex-start;
+            border-bottom-left-radius: 4px;
+        }
+        .agent-message {
+            background-color: #2563eb; /* blue-600 */
+            color: white;
+            align-self: flex-end;
+            border-bottom-right-radius: 4px;
+        }
+        .loading-dots:after {
+            content: ' .';
+            animation: dots 1s steps(5, end) infinite;
+        }
+        @keyframes dots {
+            0%, 20% {
+                color: rgba(0,0,0,0);
+                text-shadow:
+                    .25em 0 0 rgba(0,0,0,0),
+                    .5em 0 0 rgba(0,0,0,0);
+            }
+            40% {
+                color: white;
+                text-shadow:
+                    .25em 0 0 rgba(0,0,0,0),
+                    .5em 0 0 rgba(0,0,0,0);
+            }
+            60% {
+                text-shadow:
+                    .25em 0 0 white,
+                    .5em 0 0 rgba(0,0,0,0);
+            }
+            80%, 100% {
+                text-shadow:
+                    .25em 0 0 white,
+                    .5em 0 0 white;
+            }
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div id="app" class="bg-gray-800 text-white rounded-xl shadow-2xl p-6 w-full max-w-lg md:max-w-xl flex flex-col h-[90vh]">
+        <h1 class="text-3xl font-bold mb-2 text-center">Ticket Agent Simulation</h1>
+        <p class="text-sm text-gray-400 text-center mb-6">
+            You are a ticket agent. Respond to the angry customer and try to de-escalate the situation.
+        </p>
+
+        <!-- Conversation Display Area -->
+        <div id="conversation-container" class="flex-grow bg-gray-900 rounded-lg p-4 overflow-y-auto mb-6 flex flex-col space-y-4">
+            <!-- Dynamic dialogue will be injected here -->
+        </div>
+
+        <!-- User Input Area -->
+        <div class="flex items-center">
+            <input type="text" id="user-input" placeholder="Type your response here..." class="flex-grow bg-gray-700 text-white rounded-l-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button id="send-button" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-r-lg transition-colors duration-200">
+                Send
+            </button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const conversationContainer = document.getElementById('conversation-container');
+            const userInput = document.getElementById('user-input');
+            const sendButton = document.getElementById('send-button');
+
+            const apiKey = "";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+            let chatHistory = [];
+            let isThinking = false;
+
+            // System instruction to define the persona for the LLM
+            const systemInstruction = {
+                parts: [{
+                    text: "You are an angry, frustrated customer speaking to a stadium ticket agent. You are upset about an issue at a recent game. Your messages should be emotional, but you are not abusive. You want to feel heard and find a resolution. Respond to the agent's messages and continue the conversation, but do not provide a final solution until the agent has demonstrated empathy. Keep your responses short, like a real conversation. Do not respond as the sales agent."
+                }]
+            };
+
+            function addMessage(text, isCustomer) {
+                const messageDiv = document.createElement('div');
+                messageDiv.textContent = text;
+                messageDiv.className = `chat-message ${isCustomer ? 'customer-message' : 'agent-message'}`;
+                conversationContainer.appendChild(messageDiv);
+                conversationContainer.scrollTop = conversationContainer.scrollHeight;
+            }
+
+            async function getCustomerResponse() {
+                isThinking = true;
+                const loadingMessage = document.createElement('div');
+                loadingMessage.className = "chat-message customer-message loading-dots";
+                loadingMessage.textContent = "Customer is typing";
+                conversationContainer.appendChild(loadingMessage);
+                conversationContainer.scrollTop = conversationContainer.scrollHeight;
+                
+                try {
+                    const payload = {
+                        contents: chatHistory,
+                        systemInstruction: systemInstruction
+                    };
+
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    
+                    if (!response.ok) {
+                        console.error(`API Error: ${response.status} - ${response.statusText}`);
+                        throw new Error(`API returned non-200 status code: ${response.status}`);
+                    }
+
+                    const result = await response.json();
+                    const customerText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    
+                    loadingMessage.remove(); // Remove loading message
+                    if (customerText) {
+                        addMessage(customerText, true);
+                        chatHistory.push({ role: 'model', parts: [{ text: customerText }] });
+                    } else {
+                        throw new Error("API response was malformed or empty.");
+                    }
+                } catch (error) {
+                    console.error("Error fetching AI response:", error);
+                    loadingMessage.remove();
+                    addMessage("Sorry, I'm having trouble responding right now. Please try again.", true);
+                } finally {
+                    isThinking = false;
+                }
+            }
+
+            function handleUserInput() {
+                if (userInput.value.trim() === '' || isThinking) {
+                    return;
+                }
+
+                const userText = userInput.value;
+                addMessage(userText, false);
+                chatHistory.push({ role: 'user', parts: [{ text: userText }] });
+                userInput.value = '';
+                getCustomerResponse();
+            }
+
+            // Listen for button click and enter key press
+            sendButton.addEventListener('click', handleUserInput);
+            userInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    handleUserInput();
+                }
+            });
+
+            // Start the conversation with the customer's initial message
+            function startConversation() {
+                const initialCustomerMessage = "I am absolutely furious about the game last night! The seats were terrible, and the refereeing was a complete joke. I want to speak to a manager immediately!";
+                addMessage(initialCustomerMessage, true);
+                chatHistory.push({ role: 'model', parts: [{ text: initialCustomerMessage }] });
+            }
+
+            startConversation();
+        });
+    </script>
+</body>
+</html>
